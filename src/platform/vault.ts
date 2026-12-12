@@ -16,21 +16,26 @@ function idb(): Promise<IDBDatabase> {
 }
 
 async function deviceKey(): Promise<CryptoKey> {
+  // Every connection is closed after use: an open one would make wipeVault() wait forever.
   const db = await idb();
-  const existing = await new Promise<CryptoKey | undefined>((res, rej) => {
-    const q = db.transaction(STORE).objectStore(STORE).get('device');
-    q.onsuccess = () => res(q.result as CryptoKey | undefined);
-    q.onerror = () => rej(q.error);
-  });
-  if (existing) return existing;
-  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-  await new Promise<void>((res, rej) => {
-    const t = db.transaction(STORE, 'readwrite');
-    t.objectStore(STORE).put(key, 'device');
-    t.oncomplete = () => res();
-    t.onerror = () => rej(t.error);
-  });
-  return key;
+  try {
+    const existing = await new Promise<CryptoKey | undefined>((res, rej) => {
+      const q = db.transaction(STORE).objectStore(STORE).get('device');
+      q.onsuccess = () => res(q.result as CryptoKey | undefined);
+      q.onerror = () => rej(q.error);
+    });
+    if (existing) return existing;
+    const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    await new Promise<void>((res, rej) => {
+      const t = db.transaction(STORE, 'readwrite');
+      t.objectStore(STORE).put(key, 'device');
+      t.oncomplete = () => res();
+      t.onerror = () => rej(t.error);
+    });
+    return key;
+  } finally {
+    db.close();
+  }
 }
 
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
@@ -54,5 +59,6 @@ export async function wipeVault(): Promise<void> {
     const r = indexedDB.deleteDatabase(DB);
     r.onsuccess = () => res();
     r.onerror = () => rej(r.error);
+    r.onblocked = () => rej(new Error('Close other Frugalkey windows, then try again.'));
   });
 }

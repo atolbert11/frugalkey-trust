@@ -2,7 +2,7 @@
 
 This repository is the part of Frugalkey that holds your API key and talks to AI providers. It is public so that anyone can check what happens to their key and confirm that the published extension is built from this code.
 
-The rest of Frugalkey (the side panel UI, website and licensing) lives in a private repository. None of that code can read your key or make network requests to AI providers.
+The rest of Frugalkey (the side panel UI and the website) lives in a private repository. None of that code can read your key or make network requests to AI providers.
 
 ## What to check
 
@@ -11,8 +11,10 @@ The rest of Frugalkey (the side panel UI, website and licensing) lives in a priv
 | Keys are encrypted on your device with AES-GCM under a non-extractable key | `src/platform/vault.ts` |
 | A key is sent only to the provider its prefix belongs to; an ambiguous `sk-` key is tried against OpenAI only | `src/core/detect.ts`, `addKey` in `src/background.ts` |
 | Each provider's API host is fixed in code, and there is no Frugalkey server in the path | `src/adapters/` |
-| The extension can only reach the hosts listed under host access | `data/providers.json` (`hostPermission`), `manifests/` |
-| No cookies, sessions or chat websites are touched | Permissions are `storage` and `sidePanel` only, with no content scripts |
+| The extension can only reach the AI provider hosts listed under host access, plus extensionpay.com for licence checks | `data/providers.json` (`hostPermission`), `manifests/`, `scripts/build.mjs` |
+| Licence checks send only ExtensionPay's own random install ID: never your API key, prompts, replies or usage figures | `refreshLicense` in `src/background.ts`; the [ExtPay library](https://github.com/Glench/ExtPay) in `node_modules/extpay` |
+| The trial and Free-plan rules are the ones described on frugalkey.com | `src/core/plan.ts` |
+| No cookies, sessions or chat websites are touched | Permissions are `storage` and `sidePanel` only (Firefox adds host access for extensionpay.com), with no content scripts |
 | Savings figures come from the provider's own usage numbers, and nothing is claimed without a verified price | `src/core/savings.ts` |
 
 ## Verify a store build

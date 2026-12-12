@@ -1,3 +1,4 @@
+import type { Plan } from '../core/plan';
 import type { PackId } from '../core/rules';
 import type { Ledger } from '../core/savings';
 import type { SpendCap, SpendState } from '../core/spendcap';
@@ -16,6 +17,7 @@ export interface PublicState {
   thread: ChatMessage[];
   splits: number;
   priced: boolean;
+  plan: Plan;
 }
 
 export type Request =
@@ -29,11 +31,14 @@ export type Request =
   | { type: 'send'; text: string; attachment?: string }
   | { type: 'split' }
   | { type: 'newThread' }
-  | { type: 'wipe' };
+  | { type: 'wipe' }
+  | { type: 'refreshPlan' }
+  | { type: 'upgrade'; plan?: 'personal-monthly' | 'personal-yearly' }
+  | { type: 'restore' };
 
 export type Reply =
   | { ok: true; state: PublicState; event?: SendEvent }
-  | { ok: false; error: string; code?: 'unknown-key' | 'refused-key' | 'ambiguous-failed' | 'over-cap' | 'no-key' | 'http'; state?: PublicState };
+  | { ok: false; error: string; code?: 'unknown-key' | 'refused-key' | 'ambiguous-failed' | 'over-cap' | 'free-limit' | 'no-key' | 'http'; state?: PublicState };
 
 export interface SendEvent {
   text: string;

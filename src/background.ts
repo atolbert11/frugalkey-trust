@@ -1,7 +1,9 @@
+import ExtPay from 'extpay';
 import { ADAPTERS } from './adapters';
 import { detectProvider, maskKey, providerById } from './core/detect';
 import { systemPrompt, type PackId } from './core/rules';
 import { actualCost, emptyLedger, priceFor, record, type Ledger } from './core/savings';
+import { LICENSE_TTL, planFor, type Plan } from './core/plan';
 import { addSpend, checkCap, rollover, type SpendCap, type SpendState } from './core/spendcap';
 import { BRIEF_INSTRUCTION, DEFAULT_SPLIT, shouldSplit, startFromBrief, trimForSend } from './core/threads';
 import type { ChatMessage, HttpRequest, ProviderId } from './core/types';
@@ -10,6 +12,10 @@ import { open, seal, wipeVault } from './platform/vault';
 
 const api: typeof chrome = (globalThis as any).browser ?? chrome;
 const MAX_OUT = 4096;
+
+// Licence checks go to ExtensionPay only. Must run at the top level of the worker.
+const extpay = ExtPay('frugalkey');
+extpay.startBackground();
 
 interface Stored {
   sealed: Partial<Record<ProviderId, string>>;
@@ -24,17 +30,39 @@ interface Stored {
   /** Tokens the current thread no longer re-sends because it was started from a brief. */
   briefAvoided: number;
   splits: number;
+  /** Epoch ms of first run; starts the 14-day trial. */
+  firstRun: number | null;
+  /** Last licence answer from ExtensionPay, cached so the panel opens instantly and works offline. */
+  license: { paid: boolean; installedAt: number | null; checkedAt: number };
 }
 
 const DEFAULTS: Stored = {
   sealed: {}, keys: [], active: null, pack: null, auto: true,
   cap: { daily: null, monthly: null }, spend: null, ledger: emptyLedger(),
   thread: [], briefAvoided: 0, splits: 0,
+  firstRun: null, license: { paid: false, installedAt: null, checkedAt: 0 },
 };
 
 async function load(): Promise<Stored> {
   const got = await api.storage.local.get('fk');
-  return { ...DEFAULTS, ...(got.fk ?? {}) };
+  const s: Stored = { ...DEFAULTS, ...(got.fk ?? {}) };
+  if (!s.firstRun) { s.firstRun = Date.now(); await api.storage.local.set({ fk: s }); }
+  return s;
+}
+
+function planOf(s: Stored): Plan {
+  const started = Math.min(s.firstRun ?? Date.now(), s.license.installedAt ?? Infinity);
+  return planFor({ paid: s.license.paid, startedAt: started, monthSpent: rollover(s.spend).monthSpent });
+}
+
+/** Ask ExtensionPay whether this browser has paid. Keeps the cached answer if offline. */
+async function refreshLicense(s: Stored, force = false): Promise<void> {
+  if (!force && Date.now() - s.license.checkedAt < LICENSE_TTL) return;
+  try {
+    const u = await extpay.getUser();
+    s.license = { paid: !!u.paid, installedAt: u.installedAt ? +new Date(u.installedAt) : null, checkedAt: Date.now() };
+    await save(s);
+  } catch { /* network trouble: keep the last answer */ }
 }
 const save = (s: Stored) => api.storage.local.set({ fk: s });
 
@@ -44,6 +72,7 @@ function publicState(s: Stored): PublicState {
     keys: s.keys, active: s.active, pack: s.pack, auto: s.auto, cap: s.cap,
     spend: rollover(s.spend), ledger: s.ledger, thread: s.thread, splits: s.splits,
     priced: !!(k && s.active && priceFor(s.active, k.model)?.verified),
+    plan: planOf(s),
   };
 }
 
@@ -95,7 +124,7 @@ async function chat(s: Stored, messages: ChatMessage[]): Promise<{ text: string;
   if (!s.active) throw Object.assign(new Error('Add a key first.'), { code: 'no-key' });
   const info = s.keys.find(k => k.provider === s.active)!;
   const key = await open(s.sealed[s.active]!);
-  const { messages: trimmed, avoided } = trimForSend(messages);
+  const { messages: trimmed, avoided } = planOf(s).savingsOn ? trimForSend(messages) : { messages, avoided: 0 };
   const a = ADAPTERS[s.active];
   const result = a.parseChat(await call(a.chatRequest(key, {
     model: info.model, system: systemPrompt(s.pack ?? 'general'), messages: trimmed, maxOutputTokens: MAX_OUT,
@@ -124,7 +153,8 @@ async function send(s: Stored, text: string, attachment?: string): Promise<Reply
     return { ok: false, code: 'over-cap', error: `Your ${capped.which} limit of $${capped.limit.toFixed(2)} is reached. Raise it in Settings to keep going.`, state: publicState(s) };
 
   let didSplit = false;
-  if (s.auto && shouldSplit(s.thread, DEFAULT_SPLIT)) { await split(s); didSplit = true; }
+  const savingsOn = planOf(s).savingsOn;
+  if (savingsOn && s.auto && shouldSplit(s.thread, DEFAULT_SPLIT)) { await split(s); didSplit = true; }
 
   s.thread = [...s.thread, { role: 'user', text, ...(attachment ? { attachment } : {}) }];
   const r = await chat(s, s.thread);
@@ -132,14 +162,17 @@ async function send(s: Stored, text: string, attachment?: string): Promise<Reply
   await save(s);
   return {
     ok: true, state: publicState(s),
-    event: { text: r.text, tokens: r.tokens, cost: r.cost, split: didSplit, suggestSplit: !s.auto && shouldSplit(s.thread, DEFAULT_SPLIT) },
+    event: { text: r.text, tokens: r.tokens, cost: r.cost, split: didSplit, suggestSplit: savingsOn && !s.auto && shouldSplit(s.thread, DEFAULT_SPLIT) },
   };
 }
 
 async function handle(req: Request): Promise<Reply> {
   const s = await load();
   switch (req.type) {
-    case 'state': return { ok: true, state: publicState(s) };
+    case 'state': await refreshLicense(s); return { ok: true, state: publicState(s) };
+    case 'refreshPlan': await refreshLicense(s, true); return { ok: true, state: publicState(s) };
+    case 'upgrade': await extpay.openPaymentPage(req.plan); return { ok: true, state: publicState(s) };
+    case 'restore': await extpay.openLoginPage(); return { ok: true, state: publicState(s) };
     case 'addKey': return addKey(s, req.key, req.provider);
     case 'useProvider': if (s.sealed[req.provider]) s.active = req.provider; break;
     case 'setModel': s.keys = s.keys.map(k => (k.provider === s.active ? { ...k, model: req.model } : k)); break;
@@ -147,9 +180,15 @@ async function handle(req: Request): Promise<Reply> {
     case 'setAuto': s.auto = req.auto; break;
     case 'setCap': s.cap = req.cap; break;
     case 'newThread': s.thread = []; s.briefAvoided = 0; break;
-    case 'split': await split(s); break;
+    case 'split': if (!planOf(s).savingsOn) return { ok: false, code: 'free-limit', error: 'Thread splitting is paused for the rest of the month on the Free plan.', state: publicState(s) }; await split(s); break;
     case 'send': return send(s, req.text, req.attachment);
-    case 'wipe': await api.storage.local.clear(); await wipeVault(); return { ok: true, state: publicState({ ...DEFAULTS }) };
+    case 'wipe': {
+      // Only Frugalkey's own data. ExtensionPay's licence record stays, so a paid plan survives a reset.
+      await api.storage.local.remove('fk'); await wipeVault();
+      const fresh: Stored = { ...DEFAULTS, firstRun: s.firstRun, license: s.license };
+      await save(fresh);
+      return { ok: true, state: publicState(fresh) };
+    }
   }
   await save(s);
   return { ok: true, state: publicState(s) };
