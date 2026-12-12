@@ -12,6 +12,7 @@ describe('detectProvider', () => {
     ['sk-or-v1-abc', 'openrouter', false],
     ['xai-abc', 'xai', false],
     ['AIzaSyAbc', 'google', false],
+    ['AQ.Ab8RN6abc', 'google', false],
     ['sk-proj-abc', 'openai', false],
     ['sk-svcacct-abc', 'openai', false],
     ['sk-abc123', 'openai', true],
@@ -21,6 +22,11 @@ describe('detectProvider', () => {
   });
   it('most specific prefix wins: sk-ant- is never OpenAI', () => {
     expect(detectProvider('sk-ant-xyz')).toMatchObject({ provider: 'anthropic' });
+  });
+  it('refuses admin keys and non-API credentials', () => {
+    expect(detectProvider('sk-ant-admin01-abc')).toEqual({ kind: 'refused', provider: 'anthropic', reason: 'admin' });
+    expect(detectProvider('sk-admin-abc')).toEqual({ kind: 'refused', provider: 'openai', reason: 'admin' });
+    expect(detectProvider('sk-ant-oat01-abc')).toEqual({ kind: 'refused', provider: 'anthropic', reason: 'not-api-key' });
   });
   it('unknown and empty', () => {
     expect(detectProvider('pk_live_123')).toEqual({ kind: 'unknown' });

@@ -5,20 +5,33 @@
     {
       "id": "anthropic",
       "name": "Anthropic",
-      "prefixes": ["sk-ant-"],
+      "prefixes": [
+        "sk-ant-api"
+      ],
       "ambiguous": false,
       "apiBase": "https://api.anthropic.com",
       "hostPermission": "https://api.anthropic.com/*",
-      "preferredModels": ["claude-opus-5-5"],
+      "preferredModels": [
+        "claude-opus-5-5",
+        "claude-sonnet-5-5"
+      ],
       "accent": "#c96442",
       "radius": "10px",
       "atLaunch": true,
-      "verified": false
+      "verified": true,
+      "adminPrefixes": [
+        "sk-ant-admin"
+      ],
+      "keySource": "https://platform.claude.com/docs/en/manage-claude/authentication (sk-ant-api... keys); admin keys use sk-ant-admin",
+      "checked": "2026-12-12",
+      "familyPrefix": "sk-ant-"
     },
     {
       "id": "openrouter",
       "name": "OpenRouter",
-      "prefixes": ["sk-or-"],
+      "prefixes": [
+        "sk-or-"
+      ],
       "ambiguous": false,
       "apiBase": "https://openrouter.ai/api",
       "hostPermission": "https://openrouter.ai/*",
@@ -26,12 +39,15 @@
       "accent": "#6d4fd8",
       "radius": "10px",
       "atLaunch": false,
-      "verified": false
+      "verified": false,
+      "adminPrefixes": []
     },
     {
       "id": "xai",
       "name": "xAI",
-      "prefixes": ["xai-"],
+      "prefixes": [
+        "xai-"
+      ],
       "ambiguous": false,
       "apiBase": "https://api.x.ai",
       "hostPermission": "https://api.x.ai/*",
@@ -39,34 +55,57 @@
       "accent": "#7d8794",
       "radius": "999px",
       "atLaunch": false,
-      "verified": false
+      "verified": false,
+      "adminPrefixes": []
     },
     {
       "id": "google",
       "name": "Google",
-      "prefixes": ["AIza"],
+      "prefixes": [
+        "AIza",
+        "AQ."
+      ],
       "ambiguous": false,
       "apiBase": "https://generativelanguage.googleapis.com",
       "hostPermission": "https://generativelanguage.googleapis.com/*",
-      "preferredModels": [],
+      "preferredModels": [
+        "gemini-4-carbon",
+        "gemini-4-neon"
+      ],
       "accent": "#3d74d9",
       "radius": "999px",
       "atLaunch": true,
-      "verified": false
+      "verified": true,
+      "adminPrefixes": [],
+      "keySource": "https://ai.google.dev/gemini-api/docs/api-key (auth keys default since May 28, 2026; header x-goog-api-key). Prefix AQ. for auth keys is from Google developer forum reports, not the docs, so every key is confirmed with a models-list call",
+      "checked": "2026-12-12"
     },
     {
       "id": "openai",
       "name": "OpenAI",
-      "prefixes": ["sk-proj-", "sk-svcacct-", "sk-admin-"],
-      "ambiguousPrefixes": ["sk-"],
+      "prefixes": [
+        "sk-proj-",
+        "sk-svcacct-"
+      ],
+      "ambiguousPrefixes": [
+        "sk-"
+      ],
       "ambiguous": true,
       "apiBase": "https://api.openai.com",
       "hostPermission": "https://api.openai.com/*",
-      "preferredModels": [],
+      "preferredModels": [
+        "gpt-6.2-sol",
+        "gpt-6.3-astra"
+      ],
       "accent": "#2a8f68",
       "radius": "999px",
       "atLaunch": true,
-      "verified": false
+      "verified": true,
+      "adminPrefixes": [
+        "sk-admin-"
+      ],
+      "keySource": "OpenAI issues sk-proj- project keys and sk-svcacct- service-account keys; sk-admin- keys are for the Admin API only; legacy sk- keys still accepted after a check",
+      "checked": "2026-12-12"
     }
   ]
 }

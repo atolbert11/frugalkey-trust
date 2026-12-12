@@ -33,7 +33,7 @@ export type Request =
 
 export type Reply =
   | { ok: true; state: PublicState; event?: SendEvent }
-  | { ok: false; error: string; code?: 'unknown-key' | 'ambiguous-failed' | 'over-cap' | 'no-key' | 'http'; state?: PublicState };
+  | { ok: false; error: string; code?: 'unknown-key' | 'refused-key' | 'ambiguous-failed' | 'over-cap' | 'no-key' | 'http'; state?: PublicState };
 
 export interface SendEvent {
   text: string;

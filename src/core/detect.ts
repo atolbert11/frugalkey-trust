@@ -8,6 +8,8 @@ export type Detection =
   | { kind: 'match'; provider: ProviderId; ambiguous: false }
   /** Prefix shared by several services: check ONLY the named provider, then ask the user. */
   | { kind: 'match'; provider: ProviderId; ambiguous: true }
+  /** An admin key, or a credential that is not an API key: never stored or sent anywhere. */
+  | { kind: 'refused'; provider: ProviderId; reason: 'admin' | 'not-api-key' }
   | { kind: 'unknown' };
 
 /**
@@ -19,11 +21,18 @@ export function detectProvider(raw: string, providers: Provider[] = PROVIDERS): 
   const key = raw.trim();
   if (!key) return { kind: 'empty' };
 
+  for (const p of providers)
+    if ((p.adminPrefixes ?? []).some(a => key.startsWith(a))) return { kind: 'refused', provider: p.id, reason: 'admin' };
+
   const exact = providers
     .flatMap(p => p.prefixes.map(prefix => ({ p, prefix })))
     .sort((a, b) => b.prefix.length - a.prefix.length)
     .find(({ prefix }) => key.startsWith(prefix));
   if (exact) return { kind: 'match', provider: exact.p.id, ambiguous: false };
+
+  // Same provider family but not an API key (for example a subscription sign-in token). Frugalkey only uses API keys.
+  const family = providers.find(p => p.familyPrefix && key.startsWith(p.familyPrefix));
+  if (family) return { kind: 'refused', provider: family.id, reason: 'not-api-key' };
 
   const loose = providers
     .flatMap(p => (p.ambiguousPrefixes ?? []).map(prefix => ({ p, prefix })))

@@ -66,6 +66,11 @@ function pickModel(id: ProviderId, models: string[]): string {
 async function addKey(s: Stored, raw: string, forced?: ProviderId): Promise<Reply> {
   const key = raw.trim();
   const d = detectProvider(key);
+  // Refused keys are never stored or sent, even if the user picks a provider by hand.
+  if (d.kind === 'refused')
+    return { ok: false, code: 'refused-key', error: d.reason === 'admin'
+      ? `This is an admin key, which can't run models. Create a regular API key in your ${providerById(d.provider).name} console.`
+      : `This isn't an API key. Frugalkey only works with API keys from your ${providerById(d.provider).name} console, never with app or subscription sign-ins.` };
   if (!forced && d.kind !== 'match') return { ok: false, code: 'unknown-key', error: 'This key format is not recognised. Pick the provider it came from.' };
   const provider = forced ?? (d as { provider: ProviderId }).provider;
   const a = ADAPTERS[provider];

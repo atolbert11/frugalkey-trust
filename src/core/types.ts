@@ -5,6 +5,10 @@ export interface Provider {
   name: string;
   prefixes: string[];
   ambiguousPrefixes?: string[];
+  /** Keys for the provider's admin API: they cannot call models, so they are refused with a clear message. */
+  adminPrefixes?: string[];
+  /** Every credential this provider issues starts with this; anything here that is not an API key (e.g. a subscription sign-in token) is refused. */
+  familyPrefix?: string;
   ambiguous: boolean;
   apiBase: string;
   hostPermission: string;
