@@ -11,8 +11,8 @@ The rest of Frugalkey (the side panel UI and the website) lives in a private rep
 | Keys are encrypted on your device with AES-GCM under a non-extractable key | `src/platform/vault.ts` |
 | A key is sent only to the provider its prefix belongs to; an ambiguous `sk-` key is tried against OpenAI only | `src/core/detect.ts`, `addKey` in `src/background.ts` |
 | Each provider's API host is fixed in code, and there is no Frugalkey server in the path | `src/adapters/` |
-| The extension can only reach the AI provider hosts listed under host access, plus extensionpay.com for licence checks | `data/providers.json` (`hostPermission`), `manifests/`, `scripts/build.mjs` |
-| Licence checks send only ExtensionPay's own random install ID: never your API key, prompts, replies or usage figures | `refreshLicense` in `src/background.ts`; the [ExtPay library](https://github.com/Glench/ExtPay) in `node_modules/extpay` |
+| The extension can only reach the AI provider hosts listed under host access, plus extensionpay.com for license checks | `data/providers.json` (`hostPermission`), `manifests/`, `scripts/build.mjs` |
+| License checks send only ExtensionPay's own random install ID: never your API key, prompts, replies or usage figures | `refreshLicense` in `src/background.ts`; the [ExtPay library](https://github.com/Glench/ExtPay) in `node_modules/extpay` |
 | The trial and Free-plan rules are the ones described on frugalkey.com | `src/core/plan.ts` |
 | No cookies, sessions or chat websites are touched | Permissions are `storage` and `sidePanel` only (Firefox adds host access for extensionpay.com), with no content scripts |
 | Savings figures come from the provider's own usage numbers, and nothing is claimed without a verified price | `src/core/savings.ts` |
@@ -31,6 +31,6 @@ npm run verify -- path/to/frugalkey-chrome.zip
 
 Frugalkey is not affiliated with Anthropic, OpenAI or Google.
 
-## Licence
+## License
 
 Source-available under the [PolyForm Shield License 1.0.0](LICENSE.md): you may read, run, modify and share this code for any purpose except building a product that competes with Frugalkey. It is public so it can be checked, not so it can be cloned into a rival product.
