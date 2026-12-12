@@ -1,0 +1,6 @@
+{
+  "minimum_chrome_version": "116",
+  "permissions": ["storage", "sidePanel"],
+  "side_panel": { "default_path": "panel.html" },
+  "background": { "service_worker": "background.js" }
+}

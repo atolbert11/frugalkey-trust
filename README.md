@@ -1,0 +1,34 @@
+# Frugalkey: trust and verification
+
+This repository is the part of Frugalkey that holds your API key and talks to AI providers. It is public so that anyone can check what happens to their key and confirm that the published extension is built from this code.
+
+The rest of Frugalkey (the side panel UI, website and licensing) lives in a private repository. None of that code can read your key or make network requests to AI providers.
+
+## What to check
+
+| Claim | Where to look |
+|---|---|
+| Keys are encrypted on your device with AES-GCM under a non-extractable key | `src/platform/vault.ts` |
+| A key is sent only to the provider its prefix belongs to; an ambiguous `sk-` key is tried against OpenAI only | `src/core/detect.ts`, `addKey` in `src/background.ts` |
+| Each provider's API host is fixed in code, and there is no Frugalkey server in the path | `src/adapters/` |
+| The extension can only reach the hosts listed under host access | `data/providers.json` (`hostPermission`), `manifests/` |
+| No cookies, sessions or chat websites are touched | Permissions are `storage` and `sidePanel` only, with no content scripts |
+| Savings figures come from the provider's own usage numbers, and nothing is claimed without a verified price | `src/core/savings.ts` |
+
+## Verify a store build
+
+Download the package from the store (or use the zip attached to a GitHub release), then run:
+
+```
+npm ci
+npm test
+npm run verify -- path/to/frugalkey-chrome.zip
+```
+
+`verify` rebuilds `background.js` from this source and compares its SHA-256 hash with the file inside the package. A match means the code handling your key is exactly what you see here.
+
+Frugalkey is not affiliated with Anthropic, OpenAI or Google.
+
+## Licence
+
+Source-available under the [PolyForm Shield License 1.0.0](LICENSE.md): you may read, run, modify and share this code for any purpose except building a product that competes with Frugalkey. It is public so it can be checked, not so it can be cloned into a rival product.

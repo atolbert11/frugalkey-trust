@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "note": "Key prefixes, endpoints and look per provider. Data, not code: update here, not in the extension. Every entry is re-confirmed against the provider's docs before release (see scripts/check-release.mjs).",
+  "providers": [
+    {
+      "id": "anthropic",
+      "name": "Anthropic",
+      "prefixes": ["sk-ant-"],
+      "ambiguous": false,
+      "apiBase": "https://api.anthropic.com",
+      "hostPermission": "https://api.anthropic.com/*",
+      "preferredModels": ["claude-opus-5-5"],
+      "accent": "#c96442",
+      "radius": "10px",
+      "atLaunch": true,
+      "verified": false
+    },
+    {
+      "id": "openrouter",
+      "name": "OpenRouter",
+      "prefixes": ["sk-or-"],
+      "ambiguous": false,
+      "apiBase": "https://openrouter.ai/api",
+      "hostPermission": "https://openrouter.ai/*",
+      "preferredModels": [],
+      "accent": "#6d4fd8",
+      "radius": "10px",
+      "atLaunch": false,
+      "verified": false
+    },
+    {
+      "id": "xai",
+      "name": "xAI",
+      "prefixes": ["xai-"],
+      "ambiguous": false,
+      "apiBase": "https://api.x.ai",
+      "hostPermission": "https://api.x.ai/*",
+      "preferredModels": [],
+      "accent": "#7d8794",
+      "radius": "999px",
+      "atLaunch": false,
+      "verified": false
+    },
+    {
+      "id": "google",
+      "name": "Google",
+      "prefixes": ["AIza"],
+      "ambiguous": false,
+      "apiBase": "https://generativelanguage.googleapis.com",
+      "hostPermission": "https://generativelanguage.googleapis.com/*",
+      "preferredModels": [],
+      "accent": "#3d74d9",
+      "radius": "999px",
+      "atLaunch": true,
+      "verified": false
+    },
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "prefixes": ["sk-proj-", "sk-svcacct-", "sk-admin-"],
+      "ambiguousPrefixes": ["sk-"],
+      "ambiguous": true,
+      "apiBase": "https://api.openai.com",
+      "hostPermission": "https://api.openai.com/*",
+      "preferredModels": [],
+      "accent": "#2a8f68",
+      "radius": "999px",
+      "atLaunch": true,
+      "verified": false
+    }
+  ]
+}

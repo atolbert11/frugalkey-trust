@@ -1,0 +1,65 @@
+export type ProviderId = 'anthropic' | 'openai' | 'google' | 'xai' | 'openrouter';
+
+export interface Provider {
+  id: ProviderId;
+  name: string;
+  prefixes: string[];
+  ambiguousPrefixes?: string[];
+  ambiguous: boolean;
+  apiBase: string;
+  hostPermission: string;
+  preferredModels: string[];
+  accent: string;
+  radius: string;
+  atLaunch: boolean;
+  verified: boolean;
+}
+
+export type Role = 'user' | 'assistant';
+export interface ChatMessage {
+  role: Role;
+  text: string;
+  /** Large tool or page content attached to this turn; trimmed from later requests. */
+  attachment?: string;
+}
+
+/** Usage normalised across providers. All counts are tokens. */
+export interface Usage {
+  /** Input tokens billed at the normal (uncached) rate. */
+  uncachedInput: number;
+  /** Input tokens written to a prompt cache (billed at the cache-write rate where one exists). */
+  cacheWrite: number;
+  /** Input tokens read from a prompt cache. */
+  cacheRead: number;
+  output: number;
+}
+
+export interface Price {
+  input: number | null;
+  cacheWrite: number | null;
+  cacheRead: number | null;
+  output: number | null;
+  verified: boolean;
+}
+
+export interface ChatRequestOptions {
+  model: string;
+  system: string;
+  messages: ChatMessage[];
+  maxOutputTokens: number;
+  /** Optional per-turn effort hint; adapters ignore it where the provider has no such control. */
+  effort?: 'low' | 'medium' | 'high';
+}
+
+export interface HttpRequest {
+  url: string;
+  method: 'GET' | 'POST';
+  headers: Record<string, string>;
+  body?: string;
+}
+
+export interface ChatResult {
+  text: string;
+  usage: Usage;
+  model: string;
+}

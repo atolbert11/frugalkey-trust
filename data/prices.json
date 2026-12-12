@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "currency": "USD",
+  "unit": "per million tokens",
+  "note": "Every price is null until copied from the provider's official pricing page and marked verified with a source URL and date. The release check refuses to ship while a launch model has no verified price. Cache-write is the price for writing to the prompt cache where a provider charges for it.",
+  "models": {
+    "anthropic:claude-opus-5-5": {
+      "input": null,
+      "cacheWrite": null,
+      "cacheRead": null,
+      "output": null,
+      "source": null,
+      "checked": null,
+      "verified": false
+    }
+  }
+}
