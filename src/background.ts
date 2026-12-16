@@ -92,6 +92,33 @@ async function refreshLicense(s: Stored, force = false): Promise<boolean> {
 }
 const save = (s: Stored) => api.storage.local.set({ fk: s });
 
+// ---------- Site access ----------
+// Users can switch off an extension's access to a site at any time (Firefox: about:addons;
+// Chrome and Edge: site access settings). Requests then fail with a network error, so check
+// first and tell the panel exactly which access to ask for again.
+const LICENSE_HOST = 'https://extensionpay.com/*';
+let missingAccess: string[] = [];
+
+/** Optional providers (xAI, OpenRouter) count as not granted when access can't be confirmed. */
+async function granted(origin: string, assume = true): Promise<boolean> {
+  try { return api.permissions?.contains ? await api.permissions.contains({ origins: [origin] }) : assume; }
+  catch { return assume; }
+}
+
+/** Access this browser needs right now: the active provider's API host, plus ExtensionPay where the build lists it (Firefox). */
+async function refreshAccess(s: Stored): Promise<void> {
+  let declared: string[] = [];
+  try { declared = (api.runtime.getManifest?.() as any)?.host_permissions ?? []; } catch { /* tests */ }
+  const needed = [...(s.active ? [providerById(s.active).hostPermission] : []), ...(declared.includes(LICENSE_HOST) ? [LICENSE_HOST] : [])];
+  const missing: string[] = [];
+  for (const o of needed) if (!(await granted(o))) missing.push(o);
+  missingAccess = missing;
+}
+
+const noAccess = (name: string) => Object.assign(
+  new Error(`Frugalkey's access to ${name} is turned off, so nothing was sent. Use Allow access at the top of the panel, then try again.`),
+  { code: 'no-access' as const });
+
 function publicState(s: Stored): PublicState {
   const k = s.keys.find(x => x.provider === s.active);
   return {
@@ -102,6 +129,7 @@ function publicState(s: Stored): PublicState {
     plan: planOf(s),
     billing: {status:s.license.status, cancelAt:s.license.cancelAt, stale:s.license.stale},
     ...conversionState(s, k),
+    missingAccess,
   };
 }
 
@@ -152,9 +180,11 @@ async function addKey(s: Stored, raw: string, forced?: ProviderId): Promise<Repl
   if (!providerById(provider).atLaunch || (d.kind === 'match' && !d.ambiguous && d.provider !== provider))
     return { ok: false, code: 'refused-key', error: 'This key cannot be used with the selected provider. Check the provider and key.' };
   const config = providerById(provider);
-  if (config.optional && (!config.prefixes.some(p => key.startsWith(p)) ||
-      !(await api.permissions.contains({origins:[config.hostPermission]}))))
+  if (config.optional && !config.prefixes.some(p => key.startsWith(p)))
     return {ok:false, code:'refused-key', error:'Check this key and allow access to the selected provider.'};
+  // The key is never sent until this browser allows Frugalkey to reach that provider.
+  if (!(await granted(config.hostPermission, !config.optional)))
+    return {ok:false, code:'no-access', error:`Allow access to ${config.name} to connect this key. Nothing was sent.`};
   const a = ADAPTERS[provider];
   let models: string[];
   try {
@@ -194,8 +224,7 @@ async function chat(s: Stored, messages: ChatMessage[], brief=false, skill: Skil
   if (info.unavailable)
     throw new Error('The current model is no longer listed. Choose a model in Settings.');
   const config = providerById(s.active);
-  if (config.optional && !(await api.permissions.contains({origins:[config.hostPermission]})))
-    throw new Error(`Reconnect ${config.name} to grant access before sending.`);
+  if (!(await granted(config.hostPermission, !config.optional))) { missingAccess = [...new Set([...missingAccess, config.hostPermission])]; throw noAccess(config.name); }
   const key = await open(s.sealed[s.active]!);
   const plan = planOf(s);
   const { messages: trimmed, avoided } = plan.savingsOn ? trimForSend(messages) : { messages, avoided: 0 };
@@ -288,6 +317,16 @@ async function send(s: Stored, text: string, attachment?: string, skill: SkillId
 
 async function handle(req: Request): Promise<Reply> {
   const s = await load();
+  await refreshAccess(s);
+  if (req.type === 'useProvider' || req.type === 'addKey' || req.type === 'restoreLocal') {
+    const r = await handleInner(s, req);
+    await refreshAccess(s);
+    return r.state ? { ...r, state: publicState(s) } as Reply : r;
+  }
+  return handleInner(s, req);
+}
+
+async function handleInner(s: Stored, req: Request): Promise<Reply> {
   if (['send','split','startOver','newThread','refreshModels','setEffort','setModel','useProvider','setTransfer','restoreLocal','keepCopy','addKey'].includes(req.type)
       && (!('revision' in req) || req.revision !== s.revision))
     return { ok: false, code: 'provider-changed', error: 'The conversation changed in another window. Check the current provider and chat, then try again.', state: publicState(s) };
@@ -345,8 +384,8 @@ async function handle(req: Request): Promise<Reply> {
       const k=s.keys.find(x=>x.provider===id);
       if (!id || !k || !s.sealed[id]) return {ok:false,error:'Connect a provider first.'};
       const config=providerById(id);
-      if (config.optional && !(await api.permissions.contains({origins:[config.hostPermission]})))
-        return {ok:false,error:'Reconnect to grant site access.'};
+      if (!(await granted(config.hostPermission, !config.optional)))
+        return {ok:false,code:'no-access',error:noAccess(config.name).message,state:publicState(s)};
       const adapter=ADAPTERS[id];
       try {
         const key=await open(s.sealed[id]!);

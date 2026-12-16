@@ -38,6 +38,8 @@ export interface PublicState {
   /** True when stored rules (one a day, 7-day dismissal, paid) forbid an unprompted upgrade message. The panel also checks streaming and the trial-end screen. */
   nudgeQuiet: boolean;
   usageOptIn: boolean;
+  /** Site access this browser has switched off (origins), which requests need. */
+  missingAccess: string[];
 }
 
 export type Request =
@@ -69,7 +71,7 @@ export type Request =
 
 export type Reply =
   | { ok: true; state: PublicState; event?: SendEvent }
-  | { ok: false; error: string; code?: 'provider-changed' | 'unknown-key' | 'refused-key' | 'ambiguous-failed' | 'over-cap' | 'free-limit' | 'no-key' | 'http'; state?: PublicState };
+  | { ok: false; error: string; code?: 'provider-changed' | 'unknown-key' | 'refused-key' | 'ambiguous-failed' | 'over-cap' | 'free-limit' | 'no-access' | 'no-key' | 'http'; state?: PublicState };
 
 export interface SendEvent {
   text: string;
