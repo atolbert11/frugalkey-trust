@@ -1,7 +1,9 @@
 import type { SwitchChoice, TransferMode } from '../core/transfer';
 import type { Plan } from '../core/plan';
 import type { PackId } from '../core/rules';
-import type { Ledger } from '../core/savings';
+import type { Ledger, SavedBreakdown } from '../core/savings';
+import type { CapProgress, Surface, TrialSummary } from '../core/conversion';
+import type { SkillId } from '../core/rules';
 import type { SpendCap, SpendState } from '../core/spendcap';
 import type { ChatMessage, ProviderId } from '../core/types';
 
@@ -23,6 +25,19 @@ export interface PublicState {
   priced: boolean;
   plan: Plan;
   billing: { status?: 'active' | 'past_due' | 'canceled'; cancelAt?: number; stale?: boolean };
+  /** 0.4.0: measured (caching) and estimated (trimming, splitting) savings. */
+  saved: SavedBreakdown;
+  /** Free and trial only: "$14 of $20 free this month" and the projected cap date. */
+  capProgress: CapProgress | null;
+  /** Free past the cap: estimated savings paused this month. Always shown as "about". */
+  missed: number;
+  /** The active model's price check date; stale after 30 days. */
+  priceCheck: { checked: string; ageDays: number; stale: boolean } | null;
+  /** Trial day 10 or 13 card, when due. */
+  trialSummary: TrialSummary | null;
+  /** True when stored rules (one a day, 7-day dismissal, paid) forbid an unprompted upgrade message. The panel also checks streaming and the trial-end screen. */
+  nudgeQuiet: boolean;
+  usageOptIn: boolean;
 }
 
 export type Request =
@@ -39,12 +54,17 @@ export type Request =
   | { type: 'setPack'; pack: PackId }
   | { type: 'setAuto'; auto: boolean }
   | { type: 'setCap'; cap: SpendCap }
-  | { type: 'send'; revision: number; provider: ProviderId | null; text: string; attachment?: string }
+  | { type: 'send'; revision: number; provider: ProviderId | null; text: string; attachment?: string; skill?: SkillId }
   | { type: 'split'; revision: number; provider: ProviderId | null }
+  | { type: 'startOver'; revision: number; provider: ProviderId | null }
+  | { type: 'nudgeShown'; surface: Surface }
+  | { type: 'nudgeDismissed' }
+  | { type: 'trialSummaryShown'; day: 10 | 13 }
+  | { type: 'setUsageOptIn'; on: boolean }
   | { type: 'newThread'; revision: number }
   | { type: 'wipe' }
   | { type: 'refreshPlan' }
-  | { type: 'upgrade'; plan?: 'personal-monthly' | 'personal-yearly' }
+  | { type: 'upgrade'; plan?: 'personal-monthly' | 'personal-yearly'; source?: Surface }
   | { type: 'restore' };
 
 export type Reply =

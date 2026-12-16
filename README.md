@@ -15,7 +15,10 @@ The rest of Frugalkey (the side panel UI and the website) lives in a private rep
 | License checks send only ExtensionPay's own random install ID: never your API key, prompts, replies or usage figures | `refreshLicense` in `src/background.ts`; the [ExtPay library](https://github.com/Glench/ExtPay) in `node_modules/extpay` |
 | The trial and Free-plan rules are the ones described on frugalkey.com | `src/core/plan.ts` |
 | No cookies, sessions or chat websites are touched | Permissions are `storage` and `sidePanel` only (Firefox adds host access for extensionpay.com), with no content scripts |
-| The meter estimates avoided input and uses reported charges where supported | `src/core/savings.ts` |
+| The meter shows caching savings (measured from provider-reported tokens) separately from trimming and splitting savings (estimated), and never counts output as a saving | `src/core/savings.ts` |
+| Upgrade messages: at most one a day, never while a reply streams, a dismissal holds for 7 days, and paid users see none. Chat never stops because of the plan | `src/core/conversion.ts` |
+| Usage totals are off unless you turn them on. They hold counts and rounded dollar totals only (no key, prompt, reply, page content or install ID), and nothing is sent while `USAGE_ENDPOINT` is `null` | `src/core/usage.ts`, `maybeReport` in `src/background.ts` |
+| The uninstall page is a plain address with nothing about you added to it | `setUninstallURL` in `src/background.ts` |
 
 ## Conversation transfer
 
