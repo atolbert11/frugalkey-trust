@@ -14,6 +14,7 @@ export function totalTokens(u: Usage): number {
 
 /** What the call actually cost, from the provider's own usage numbers. Null when any needed price is missing. */
 export function actualCost(u: Usage, p: Price | null): number | null {
+  if (u.billed != null) return u.billed;
   if (!p || p.input == null || p.output == null) return null;
   const cw = u.cacheWrite ? p.cacheWrite ?? p.input : 0;
   const cr = u.cacheRead ? p.cacheRead : 0;
@@ -29,6 +30,14 @@ export function actualCost(u: Usage, p: Price | null): number | null {
  */
 export function baselineCost(u: Usage, p: Price | null, avoidedInputTokens: number): number | null {
   if (!p || p.input == null || p.output == null) return null;
+  // Keep the actual provider charge as the base. Do not claim a free
+  // credit, a route discount or a different billing tier as a cache saving.
+  if (u.billed != null) {
+    if (!u.billed) return 0;
+    const read = u.cacheRead * (p.input - (p.cacheRead ?? p.input));
+    const write = u.cacheWrite * ((p.cacheWrite ?? p.input) - p.input);
+    return u.billed + (read - write + Math.max(0, avoidedInputTokens) * p.input) / PER;
+  }
   const input = u.uncachedInput + u.cacheWrite + u.cacheRead + Math.max(0, avoidedInputTokens);
   return (input * p.input + u.output * p.output) / PER;
 }

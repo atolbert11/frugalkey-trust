@@ -1,3 +1,6 @@
+import { levels } from './core/effort';
+import { cacheDiscount, reviewDue, reviewLink, type ReviewProgress } from './core/reviews';
+import { activate, restoreLocal, validMode, type Conversations } from './core/transfer';
 import ExtPay from 'extpay';
 import { ADAPTERS } from './adapters';
 import { detectProvider, maskKey, providerById } from './core/detect';
@@ -17,29 +20,30 @@ const MAX_OUT = 4096;
 const extpay = ExtPay('frugalkey');
 extpay.startBackground();
 
-interface Stored {
+interface Stored extends Conversations {
+  review: ReviewProgress;
   sealed: Partial<Record<ProviderId, string>>;
   keys: KeyInfo[];
-  active: ProviderId | null;
+
   pack: PackId | null;
   auto: boolean;
   cap: SpendCap;
   spend: SpendState | null;
   ledger: Ledger;
-  thread: ChatMessage[];
-  /** Tokens the current thread no longer re-sends because it was started from a brief. */
-  briefAvoided: number;
+
   splits: number;
   /** Epoch ms of first run; starts the 14-day trial. */
   firstRun: number | null;
   /** Last licence answer from ExtensionPay, cached so the panel opens instantly and works offline. */
-  license: { paid: boolean; installedAt: number | null; checkedAt: number };
+  license: PublicState['billing'] & { paid: boolean; installedAt: number | null; checkedAt: number };
 }
 
 const DEFAULTS: Stored = {
+  review: { cacheNet: 0, offered: false },
   sealed: {}, keys: [], active: null, pack: null, auto: true,
   cap: { daily: null, monthly: null }, spend: null, ledger: emptyLedger(),
-  thread: [], briefAvoided: 0, splits: 0,
+  transfer: 'manual', carriedFrom: null, revision: 0,
+  thread: [], inactive: {}, briefAvoided: 0, splits: 0,
   firstRun: null, license: { paid: false, installedAt: null, checkedAt: 0 },
 };
 
@@ -56,32 +60,47 @@ function planOf(s: Stored): Plan {
 }
 
 /** Ask ExtensionPay whether this browser has paid. Keeps the cached answer if offline. */
-async function refreshLicense(s: Stored, force = false): Promise<void> {
-  if (!force && Date.now() - s.license.checkedAt < LICENSE_TTL) return;
+async function refreshLicense(s: Stored, force = false): Promise<boolean> {
+  if (!force && Date.now() - s.license.checkedAt < LICENSE_TTL) return true;
   try {
     const u = await extpay.getUser();
-    s.license = { paid: !!u.paid, installedAt: u.installedAt ? +new Date(u.installedAt) : null, checkedAt: Date.now() };
+    if (typeof u.paid !== 'boolean') throw new Error('Invalid plan response');
+    const installed = u.installedAt ? +new Date(u.installedAt) : NaN;
+    const cancelAt = u.subscriptionCancelAt ? +new Date(u.subscriptionCancelAt) : NaN;
+    const status = u.subscriptionStatus;
+    s.license = { paid: u.paid, checkedAt: Date.now(),
+      installedAt: Number.isFinite(installed) ? installed : s.license.installedAt,
+      status: status === 'active' || status === 'past_due' || status === 'canceled' ? status : undefined,
+      cancelAt: Number.isFinite(cancelAt) && cancelAt > 0 ? cancelAt : undefined };
     await save(s);
-  } catch { /* network trouble: keep the last answer */ }
+    return true;
+  } catch {
+    s.license = { ...s.license, stale: true };
+    return false;
+  }
 }
 const save = (s: Stored) => api.storage.local.set({ fk: s });
 
 function publicState(s: Stored): PublicState {
   const k = s.keys.find(x => x.provider === s.active);
   return {
+    revision: s.revision, transfer: s.transfer, carriedFrom: s.carriedFrom,
     keys: s.keys, active: s.active, pack: s.pack, auto: s.auto, cap: s.cap,
     spend: rollover(s.spend), ledger: s.ledger, thread: s.thread, splits: s.splits,
     priced: !!(k && s.active && priceFor(s.active, k.model)?.verified),
     plan: planOf(s),
+    billing: {status:s.license.status, cancelAt:s.license.cancelAt, stale:s.license.stale},
   };
 }
 
 async function call(req: HttpRequest): Promise<any> {
   // Only the provider that owns this key is ever contacted; the host is fixed in the adapter.
-  const res = await fetch(req.url, { method: req.method, headers: req.headers, body: req.body });
+  const res = await fetch(req.url, { redirect: 'error', credentials:'omit', method: req.method, headers: req.headers, body: req.body });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const msg = json?.error?.message ?? `${res.status} ${res.statusText}`;
+    const msg = res.status === 401 || res.status === 403
+      ? 'The provider declined access. Check your key and model permissions.'
+      : `The provider could not complete the request (HTTP ${res.status}).`;
     throw Object.assign(new Error(msg), { status: res.status });
   }
   return json;
@@ -102,35 +121,65 @@ async function addKey(s: Stored, raw: string, forced?: ProviderId): Promise<Repl
       : `This isn't an API key. Frugalkey only works with API keys from your ${providerById(d.provider).name} console, never with app or subscription sign-ins.` };
   if (!forced && d.kind !== 'match') return { ok: false, code: 'unknown-key', error: 'This key format is not recognised. Pick the provider it came from.' };
   const provider = forced ?? (d as { provider: ProviderId }).provider;
+  if (!providerById(provider).atLaunch || (d.kind === 'match' && !d.ambiguous && d.provider !== provider))
+    return { ok: false, code: 'refused-key', error: 'This key cannot be used with the selected provider. Check the provider and key.' };
+  const config = providerById(provider);
+  if (config.optional && (!config.prefixes.some(p => key.startsWith(p)) ||
+      !(await api.permissions.contains({origins:[config.hostPermission]}))))
+    return {ok:false, code:'refused-key', error:'Check this key and allow access to the selected provider.'};
   const a = ADAPTERS[provider];
   let models: string[];
   try {
     models = a.parseModels(await call(a.verifyRequest(key)));
+    if (config.optional && !models.length)
+      return {ok:false, error:`This key has no access to ${config.preferredModels[0]}.`};
   } catch (e: any) {
     // An ambiguous sk- key is tried against OpenAI only. If that fails, ask; never try other providers.
     if (d.kind === 'match' && d.ambiguous && !forced)
       return { ok: false, code: 'ambiguous-failed', error: 'OpenAI did not accept this key. Which service is it from?' };
-    return { ok: false, code: 'http', error: e.message };
+    return { ok: false, code: 'http', error: `Could not verify the ${config.name} key. Use a standard inference key and check model access.` };
   }
-  s.sealed[provider] = await seal(key);
+  s.sealed = { ...s.sealed, [provider]: await seal(key) };
   const info: KeyInfo = { provider, masked: maskKey(key), models, model: pickModel(provider, models) };
   s.keys = [...s.keys.filter(k => k.provider !== provider), info];
-  s.active = provider;
+  // Adding another key does not itself authorize a conversation transfer.
+  if (!s.active) activate(s, provider);
+  else s.revision++;
   await save(s);
   return { ok: true, state: publicState(s) };
 }
 
-async function chat(s: Stored, messages: ChatMessage[]): Promise<{ text: string; cost: number | null; tokens: number; avoided: number }> {
+// Both the brief and the follow-up message are separately billed requests.
+function blocked(s: Stored): Reply | null {
+  s.spend = rollover(s.spend);
+  const capped = checkCap(s.cap, s.spend);
+  if (!capped.ok)
+    return { ok: false, code: 'over-cap', error: `Your ${capped.which} limit of $${capped.limit.toFixed(2)} has been reached. Check Settings or wait for it to reset.`, state: publicState(s) };
+  if (s.active && (s.cap.daily != null || s.cap.monthly != null) && !publicState(s).priced)
+    return { ok: false, code: 'over-cap', error: 'A spend limit is on. Choose a model with verified prices in Settings before sending.', state: publicState(s) };
+  return null;
+}
+
+async function chat(s: Stored, messages: ChatMessage[], brief=false): Promise<{ text: string; cost: number | null; tokens: number; avoided: number }> {
   if (!s.active) throw Object.assign(new Error('Add a key first.'), { code: 'no-key' });
   const info = s.keys.find(k => k.provider === s.active)!;
+  if (info.unavailable)
+    throw new Error('The current model is no longer listed. Choose a model in Settings.');
+  const config = providerById(s.active);
+  if (config.optional && !(await api.permissions.contains({origins:[config.hostPermission]})))
+    throw new Error(`Reconnect ${config.name} to grant access before sending.`);
   const key = await open(s.sealed[s.active]!);
   const { messages: trimmed, avoided } = planOf(s).savingsOn ? trimForSend(messages) : { messages, avoided: 0 };
   const a = ADAPTERS[s.active];
+  const selected = info.efforts?.[info.model];
+  const effort = !brief && selected && levels(s.active,info.model).includes(selected) ? selected : undefined;
   const result = a.parseChat(await call(a.chatRequest(key, {
-    model: info.model, system: systemPrompt(s.pack ?? 'general'), messages: trimmed, maxOutputTokens: MAX_OUT,
+    model: info.model, effort, system: systemPrompt(s.pack ?? 'general'), messages: trimmed, maxOutputTokens: MAX_OUT,
   })));
   const price = priceFor(s.active, info.model);
   const cost = actualCost(result.usage, price);
+  if (!s.review.offered && cost != null && cost > 0)
+    s.review = { ...s.review, cacheNet: s.review.cacheNet + cacheDiscount(result.usage, price) };
   const totalAvoided = avoided + s.briefAvoided;
   s.ledger = record(s.ledger, result.usage, price, totalAvoided);
   if (cost != null) s.spend = addSpend(rollover(s.spend), cost);
@@ -139,53 +188,164 @@ async function chat(s: Stored, messages: ChatMessage[]): Promise<{ text: string;
 }
 
 async function split(s: Stored): Promise<void> {
-  const r = await chat(s, [...s.thread, { role: 'user', text: BRIEF_INSTRUCTION }]);
+  const r = await chat(s, [...s.thread, { role: 'user', text: BRIEF_INSTRUCTION }], true);
+  if (!r.text.trim()) {
+    await save(s);
+    throw new Error('No summary was returned. The original thread was kept. Check provider usage before retrying.');
+  }
   const fresh = startFromBrief(s.thread, r.text);
   s.thread = fresh.messages;
   s.briefAvoided = fresh.avoidedPerTurn;
   s.splits += 1;
+  s.revision++;
 }
 
 async function send(s: Stored, text: string, attachment?: string): Promise<Reply> {
-  s.spend = rollover(s.spend);
-  const capped = checkCap(s.cap, s.spend);
-  if (!capped.ok)
-    return { ok: false, code: 'over-cap', error: `Your ${capped.which} limit of $${capped.limit.toFixed(2)} is reached. Raise it in Settings to keep going.`, state: publicState(s) };
+  const denial = blocked(s);
+  if (denial) return denial;
 
   let didSplit = false;
   const savingsOn = planOf(s).savingsOn;
-  if (savingsOn && s.auto && shouldSplit(s.thread, DEFAULT_SPLIT)) { await split(s); didSplit = true; }
+  if (savingsOn && s.auto && shouldSplit(s.thread, DEFAULT_SPLIT)) {
+    await split(s);
+    // Commit the billable brief even if the next call is blocked or fails.
+    await save(s);
+    didSplit = true;
+    const afterBrief = blocked(s);
+    if (afterBrief) return afterBrief;
+  }
 
-  s.thread = [...s.thread, { role: 'user', text, ...(attachment ? { attachment } : {}) }];
-  const r = await chat(s, s.thread);
-  s.thread = [...s.thread, { role: 'assistant', text: r.text }];
+  const pending: ChatMessage[] = [...s.thread, { role: 'user', text, ...(attachment ? { attachment } : {}) }];
+  let r;
+  try { r = await chat(s, pending); }
+  catch (e: any) {
+    return { ok: false, error: e.message, code: e.code ?? 'http', state: publicState(s) };
+  }
+  if (!r.text.trim()) {
+    await save(s);
+    return {ok:false, error:'The provider returned no text. Check your usage before retrying.', state:publicState(s)};
+  }
+  s.thread = [...pending, { role: 'assistant', text: r.text }];
+  s.revision++;
+  const suggestSplit = planOf(s).savingsOn && !s.auto && shouldSplit(s.thread, DEFAULT_SPLIT);
+  // One invitation, consumed before responding. Never interrupt a split or limit warning.
+  const invite = !!r.text && !suggestSplit && !didSplit && !blocked(s) && r.cost != null &&
+    !!reviewLink(api.runtime.id) && reviewDue(s.review, s.firstRun);
+  if (invite) s.review = { ...s.review, offered: true };
   await save(s);
   return {
     ok: true, state: publicState(s),
-    event: { text: r.text, tokens: r.tokens, cost: r.cost, split: didSplit, suggestSplit: savingsOn && !s.auto && shouldSplit(s.thread, DEFAULT_SPLIT) },
+    event: { text: r.text, tokens: r.tokens, cost: r.cost, split: didSplit, suggestSplit, invite },
   };
 }
 
 async function handle(req: Request): Promise<Reply> {
   const s = await load();
+  if (['send','split','newThread','refreshModels','setEffort','setModel','useProvider','setTransfer','restoreLocal','keepCopy','addKey'].includes(req.type)
+      && (!('revision' in req) || req.revision !== s.revision))
+    return { ok: false, code: 'provider-changed', error: 'The conversation changed in another window. Check the current provider and chat, then try again.', state: publicState(s) };
+  if ((req.type === 'send' || req.type === 'split') && req.provider !== s.active)
+    return { ok: false, code: 'provider-changed', error: 'The active provider changed. Check the provider before retrying.', state: publicState(s) };
   switch (req.type) {
     case 'state': await refreshLicense(s); return { ok: true, state: publicState(s) };
     case 'refreshPlan': await refreshLicense(s, true); return { ok: true, state: publicState(s) };
-    case 'upgrade': await extpay.openPaymentPage(req.plan); return { ok: true, state: publicState(s) };
-    case 'restore': await extpay.openLoginPage(); return { ok: true, state: publicState(s) };
+    case 'upgrade':
+    case 'restore': {
+      try {
+        if (req.type === 'restore') await extpay.openLoginPage();
+        else {
+          if (req.plan && !await refreshLicense(s, true))
+            return {ok:false, error:'Cannot verify your plan. Check your connection before purchasing.', state:publicState(s)};
+          // A second window may have just paid. Never start a new checkout for an existing subscription.
+          if (s.license.paid || s.license.status === 'past_due' || s.license.status === 'active')
+            await extpay.openPaymentPage();
+          else if (req.plan === 'personal-monthly' || req.plan === 'personal-yearly')
+            await extpay.openPaymentPage(req.plan);
+          else return {ok:false, error:'Check your plan or restore your purchase first.', state:publicState(s)};
+        }
+        return {ok:true, state:publicState(s)};
+      } catch {
+        return {ok:false, error:'Could not open billing. Check your connection and try again.', state:publicState(s)};
+      }
+    }
     case 'addKey': return addKey(s, req.key, req.provider);
-    case 'useProvider': if (s.sealed[req.provider]) s.active = req.provider; break;
-    case 'setModel': s.keys = s.keys.map(k => (k.provider === s.active ? { ...k, model: req.model } : k)); break;
+    case 'useProvider':
+      if (!s.keys.some(k => k.provider === req.provider) || !s.sealed[req.provider])
+        return {ok:false, error:'Connect this provider first.', state:publicState(s)};
+      if (s.transfer === 'manual' && s.thread.length && req.provider !== s.active &&
+          req.choice !== 'carry' && req.choice !== 'local')
+        return {ok:false, error:'Choose whether to transfer this chat.', state:publicState(s)};
+      activate(s, req.provider, req.choice);
+      break;
+    case 'keepCopy':
+      if (s.active && s.carriedFrom) {
+        delete s.inactive[s.active];
+        s.carriedFrom = null;
+        s.revision++;
+      }
+      break;
+    case 'restoreLocal': restoreLocal(s); break;
+    case 'setTransfer':
+      if (!validMode(req.mode)) return {ok:false, error:'Unknown transfer mode.', state:publicState(s)};
+      if (req.mode === 'separate') restoreLocal(s);
+      s.transfer = req.mode;
+      s.revision++;
+      break;
+    case 'refreshModels': {
+      const id=s.active;
+      const k=s.keys.find(x=>x.provider===id);
+      if (!id || !k || !s.sealed[id]) return {ok:false,error:'Connect a provider first.'};
+      const config=providerById(id);
+      if (config.optional && !(await api.permissions.contains({origins:[config.hostPermission]})))
+        return {ok:false,error:'Reconnect to grant site access.'};
+      const adapter=ADAPTERS[id];
+      try {
+        const key=await open(s.sealed[id]!);
+        const models=[...new Set(adapter.parseModels(await call(adapter.verifyRequest(key))))].filter(x=>x && x!=='undefined');
+        if (!models.length) throw new Error();
+        // Never silently move a chat to another model on catalogue changes.
+        s.keys=s.keys.map(x=>x===k ? {...k,models,unavailable:!models.includes(k.model)} : x);
+        s.revision++;
+      } catch {
+        return {ok:false,error:'Could not refresh models. Your previous list is unchanged.',state:publicState(s)};
+      }
+      break;
+    }
+    case 'setEffort': {
+      const k = s.keys.find(x => x.provider === s.active);
+      if (!k || req.model !== k.model || !k.models?.includes(k.model) ||
+          (req.effort !== 'default' && !levels(k.provider,k.model).includes(req.effort)))
+        return {ok:false,error:'Check the active model and effort level.',state:publicState(s)};
+      const efforts = {...k.efforts};
+      if (req.effort === 'default') delete efforts[k.model];
+      else efforts[k.model] = req.effort;
+      s.keys = s.keys.map(x => x===k ? {...k,efforts} : x);
+      s.revision++;
+      break;
+    }
+    case 'setModel':
+      if (!s.keys.find(k => k.provider === s.active)?.models.includes(req.model))
+        return { ok:false, error:'Select an available model.', state:publicState(s) };
+      s.revision++; s.keys = s.keys.map(k => (k.provider === s.active ? { ...k, model: req.model, unavailable:false } : k)); break;
     case 'setPack': s.pack = req.pack; break;
     case 'setAuto': s.auto = req.auto; break;
     case 'setCap': s.cap = req.cap; break;
-    case 'newThread': s.thread = []; s.briefAvoided = 0; break;
-    case 'split': if (!planOf(s).savingsOn) return { ok: false, code: 'free-limit', error: 'Thread splitting is paused for the rest of the month on the Free plan.', state: publicState(s) }; await split(s); break;
+    case 'newThread':
+      if (s.carriedFrom) restoreLocal(s);
+      else { s.thread = []; s.briefAvoided = 0; s.revision++; }
+      break;
+    case 'reviewOpened': s.review = { ...s.review, offered: true }; break;
+    case 'split': {
+      const denial = blocked(s);
+      if (denial) return denial;
+      if (!planOf(s).savingsOn) return { ok: false, code: 'free-limit', error: 'Thread splitting is paused for the rest of the month on the Free plan.', state: publicState(s) };
+      await split(s); break;
+    }
     case 'send': return send(s, req.text, req.attachment);
     case 'wipe': {
       // Only Frugalkey's own data. ExtensionPay's licence record stays, so a paid plan survives a reset.
       await api.storage.local.remove('fk'); await wipeVault();
-      const fresh: Stored = { ...DEFAULTS, firstRun: s.firstRun, license: s.license };
+      const fresh: Stored = { ...DEFAULTS, revision: s.revision + 1, review: { cacheNet: 0, offered: s.review.offered }, firstRun: s.firstRun, license: s.license };
       await save(fresh);
       return { ok: true, state: publicState(fresh) };
     }
@@ -194,10 +354,14 @@ async function handle(req: Request): Promise<Reply> {
   return { ok: true, state: publicState(s) };
 }
 
+// Serialize read-modify-write across windows. A concurrent send or licence
+// refresh must never roll back an earlier charge, a wipe, or the invitation flag.
+let pending = Promise.resolve();
 api.runtime.onMessage.addListener((req: Request, _sender, respond) => {
-  handle(req)
-    .then(respond)
-    .catch((e: any) => respond({ ok: false, code: e.code ?? 'http', error: e.message ?? String(e) } satisfies Reply));
+  if (!req || typeof req.type !== 'string') return false; // ExtensionPay messages
+  const reply = pending.then(() => handle(req));
+  pending = reply.then(() => {}, () => {});
+  reply.then(respond, (e: any) => respond({ ok: false, code: e.code ?? 'http', error: e.message ?? String(e) } satisfies Reply));
   return true;
 });
 

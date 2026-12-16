@@ -1,8 +1,8 @@
 # Frugalkey: trust and verification
 
-This repository is the part of Frugalkey that holds your API key and talks to AI providers. It is public so that anyone can check what happens to their key and confirm that the published extension is built from this code.
+This repository is the part of Frugalkey that holds your API key and talks to AI providers. It is public so that anyone can check what happens to their key and compare the published background script with this code.
 
-The rest of Frugalkey (the side panel UI and the website) lives in a private repository. None of that code can read your key or make network requests to AI providers.
+The rest of Frugalkey (the side panel UI and the website) lives in a private repository. The panel accepts the key during setup and sends it to the background process. The background process verifies and stores the key, makes provider requests and returns a masked label. The verifier covers background.js only.
 
 ## What to check
 
@@ -11,11 +11,15 @@ The rest of Frugalkey (the side panel UI and the website) lives in a private rep
 | Keys are encrypted on your device with AES-GCM under a non-extractable key | `src/platform/vault.ts` |
 | A key is sent only to the provider its prefix belongs to; an ambiguous `sk-` key is tried against OpenAI only | `src/core/detect.ts`, `addKey` in `src/background.ts` |
 | Each provider's API host is fixed in code, and there is no Frugalkey server in the path | `src/adapters/` |
-| The extension can only reach the AI provider hosts listed under host access, plus extensionpay.com for license checks | `data/providers.json` (`hostPermission`), `manifests/`, `scripts/build.mjs` |
+| Provider connections use the listed API hosts. xAI and OpenRouter require optional host access. ExtensionPay checks the plan | `data/providers.json` (`hostPermission`), `manifests/`, `scripts/build.mjs` |
 | License checks send only ExtensionPay's own random install ID: never your API key, prompts, replies or usage figures | `refreshLicense` in `src/background.ts`; the [ExtPay library](https://github.com/Glench/ExtPay) in `node_modules/extpay` |
 | The trial and Free-plan rules are the ones described on frugalkey.com | `src/core/plan.ts` |
 | No cookies, sessions or chat websites are touched | Permissions are `storage` and `sidePanel` only (Firefox adds host access for extensionpay.com), with no content scripts |
-| Savings figures come from the provider's own usage numbers, and nothing is claimed without a verified price | `src/core/savings.ts` |
+| The meter estimates avoided input and uses reported charges where supported | `src/core/savings.ts` |
+
+## Conversation transfer
+
+Check `src/core/transfer.ts` and `src/background.ts`. The Manual default asks before moving text. Auto carries conversation text every time the user switches provider. Separate uses individual provider histories. Switching operates locally. The next send or split sends the working conversation to the selected service, which can include sensitive text or a brief. OpenRouter also routes requests to an upstream model provider.
 
 ## Verify a store build
 
@@ -27,7 +31,7 @@ npm test
 npm run verify -- path/to/frugalkey-chrome.zip
 ```
 
-`verify` rebuilds `background.js` from this source and compares its SHA-256 hash with the file inside the package. A match means the code handling your key is exactly what you see here.
+`verify` rebuilds `background.js` from this source and compares its SHA-256 hash with the file inside the package. A match verifies the background script only. Inspect the store manifest, UI and other files separately.
 
 Frugalkey is not affiliated with Anthropic, OpenAI or Google.
 

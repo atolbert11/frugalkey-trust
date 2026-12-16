@@ -34,8 +34,8 @@ describe('anthropic', () => {
     expect(anthropic.parseUsage({ input_tokens: 10, cache_creation_input_tokens: 5, cache_read_input_tokens: 100, output_tokens: 7 }))
       .toEqual({ uncachedInput: 10, cacheWrite: 5, cacheRead: 100, output: 7 });
   });
-  it('surfaces API errors', () => {
-    expect(() => anthropic.parseChat({ type: 'error', error: { message: 'bad key' } })).toThrow('bad key');
+  it('gives a safe action for authentication errors', () => {
+    expect(() => anthropic.parseChat({ type: 'error', error: { type:'authentication_error', message:'private' } })).toThrow('Check your Anthropic API key.');
   });
 });
 
@@ -74,4 +74,14 @@ describe('google', () => {
       { name: 'models/b', supportedGenerationMethods: ['embedContent'] },
     ] })).toEqual(['a']);
   });
+});
+
+it('never includes a Gemini thought block in the transferable conversation', () => {
+  const r=google.parseChat({candidates:[{content:{parts:[{thought:true,text:'reasoning'},{text:'answer'}]}}]});
+  expect(r.text).toBe('answer');
+});
+it('does not surface provider-supplied error text in the panel', () => {
+  for (const adapter of [anthropic, google, openai]) {
+    expect(()=>adapter.parseChat({type:'error',error:{message:'sensitive error'}})).toThrow(/could not complete/);
+  }
 });

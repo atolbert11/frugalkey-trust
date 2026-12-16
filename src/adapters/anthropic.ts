@@ -33,7 +33,7 @@ export const anthropic = {
     });
     const body = {
       model: o.model,
-      max_tokens: o.maxOutputTokens,
+      max_tokens: o.maxOutputTokens, output_config: o.effort ? {effort:o.effort} : undefined,
       system: [{ type: 'text', text: o.system, cache_control: { type: 'ephemeral' } }],
       messages,
     };
@@ -50,7 +50,9 @@ export const anthropic = {
   },
 
   parseChat(json: any): ChatResult {
-    if (json?.type === 'error') throw new Error(json.error?.message ?? 'Anthropic error');
+    if (json?.type === 'error' && json?.error?.type === 'authentication_error')
+      throw new Error('Check your Anthropic API key.');
+    if (json?.type === 'error') throw new Error('Anthropic could not complete this request.');
     const text = (json?.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
     return { text, usage: anthropic.parseUsage(json?.usage), model: json?.model ?? '' };
   },

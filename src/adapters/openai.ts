@@ -28,19 +28,34 @@ export function openaiCompatible(base: string) {
           content: m.attachment ? `${m.text}\n\n<attached>\n${m.attachment}\n</attached>` : m.text,
         })),
       ];
+      if (base === 'https://api.openai.com' && o.model.startsWith('gpt-6')) {
+        const body = { model: o.model, store: false, reasoning: o.effort ? {effort:o.effort} : undefined, instructions: o.system,
+          input: messages.slice(1), max_output_tokens: o.maxOutputTokens };
+        return { url: base + '/v1/responses', method: 'POST', headers: headers(key), body: JSON.stringify(body) };
+      }
       const body = { model: o.model, messages, max_completion_tokens: o.maxOutputTokens };
       return { url: `${base}/v1/chat/completions`, method: 'POST', headers: headers(key), body: JSON.stringify(body) };
     },
 
     parseUsage(u: any): Usage {
-      const prompt = u?.prompt_tokens ?? 0;
-      const cached = u?.prompt_tokens_details?.cached_tokens ?? 0;
-      return { uncachedInput: Math.max(0, prompt - cached), cacheWrite: 0, cacheRead: cached, output: u?.completion_tokens ?? 0 };
+      const count = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : 0;
+      const prompt = count(u?.input_tokens ?? u?.prompt_tokens);
+      const details = u?.input_tokens_details ?? u?.prompt_tokens_details;
+      // Read and write are both subsets of total input, never additional tokens.
+      const cacheRead = Math.min(prompt, count(details?.cached_tokens));
+      const cacheWrite = Math.min(prompt - cacheRead, count(details?.cache_write_tokens));
+      return { uncachedInput: prompt - cacheRead - cacheWrite, cacheWrite, cacheRead,
+        output: count(u?.output_tokens ?? u?.completion_tokens) };
     },
 
     parseChat(json: any): ChatResult {
-      if (json?.error) throw new Error(json.error.message ?? 'Provider error');
-      const text = json?.choices?.[0]?.message?.content ?? '';
+      if (json?.error || json?.status === 'failed') throw new Error('The provider could not complete this request.');
+      const text = Array.isArray(json?.output)
+        ? json.output.filter((item: any) => item?.type === 'message')
+          .flatMap((item: any) => item.content ?? [])
+          .filter((item: any) => item?.type === 'output_text')
+          .map((item: any) => item.text).join('')
+        : json?.choices?.[0]?.message?.content ?? '';
       return { text, usage: self.parseUsage(json?.usage), model: json?.model ?? '' };
     },
   };

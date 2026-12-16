@@ -25,7 +25,7 @@ export const google = {
         role: m.role === 'assistant' ? 'model' : 'user',
         parts: [{ text: m.attachment ? `${m.text}\n\n<attached>\n${m.attachment}\n</attached>` : m.text }],
       })),
-      generationConfig: { maxOutputTokens: o.maxOutputTokens },
+      generationConfig: { thinkingConfig: o.effort ? {thinkingLevel:o.effort.toUpperCase()} : undefined, maxOutputTokens: o.maxOutputTokens },
     };
     return {
       url: `${BASE}/models/${encodeURIComponent(o.model)}:generateContent`,
@@ -48,9 +48,9 @@ export const google = {
   },
 
   parseChat(json: any): ChatResult {
-    if (json?.error) throw new Error(json.error.message ?? 'Google error');
+    if (json?.error) throw new Error('Google could not complete this request.');
     const parts = json?.candidates?.[0]?.content?.parts ?? [];
-    const text = parts.map((p: any) => p.text ?? '').join('');
+    const text = parts.filter((p: any) => !p.thought).map((p: any) => p.text ?? '').join('');
     return { text, usage: google.parseUsage(json?.usageMetadata), model: json?.modelVersion ?? '' };
   },
 };

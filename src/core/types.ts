@@ -16,6 +16,7 @@ export interface Provider {
   accent: string;
   radius: string;
   atLaunch: boolean;
+  optional?: boolean;
   verified: boolean;
 }
 
@@ -29,6 +30,8 @@ export interface ChatMessage {
 
 /** Usage normalised across providers. All counts are tokens. */
 export interface Usage {
+  /** Provider-reported charge for this single request, in USD. */
+  billed?: number;
   /** Input tokens billed at the normal (uncached) rate. */
   uncachedInput: number;
   /** Input tokens written to a prompt cache (billed at the cache-write rate where one exists). */
@@ -52,7 +55,7 @@ export interface ChatRequestOptions {
   messages: ChatMessage[];
   maxOutputTokens: number;
   /** Optional per-turn effort hint; adapters ignore it where the provider has no such control. */
-  effort?: 'low' | 'medium' | 'high';
+  effort?: 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 }
 
 export interface HttpRequest {

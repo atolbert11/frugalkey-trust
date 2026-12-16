@@ -32,7 +32,7 @@ export function addSpend(s: SpendState, dollars: number, now = new Date()): Spen
 
 export type CapCheck = { ok: true } | { ok: false; which: 'daily' | 'monthly'; limit: number; spent: number };
 
-/** Checked before every send. Unpriced models can't be capped, so the panel warns instead. */
+/** Checks recorded spend. The worker separately checks for unpriced models. */
 export function checkCap(cap: SpendCap, s: SpendState, now = new Date()): CapCheck {
   const r = rollover(s, now);
   if (cap.daily != null && r.daySpent >= cap.daily) return { ok: false, which: 'daily', limit: cap.daily, spent: r.daySpent };

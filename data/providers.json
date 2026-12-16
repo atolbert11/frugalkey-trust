@@ -35,12 +35,17 @@
       "ambiguous": false,
       "apiBase": "https://openrouter.ai/api",
       "hostPermission": "https://openrouter.ai/*",
-      "preferredModels": [],
+      "preferredModels": [
+        "openai/gpt-4.1-mini"
+      ],
       "accent": "#6d4fd8",
       "radius": "10px",
-      "atLaunch": false,
-      "verified": false,
-      "adminPrefixes": []
+      "atLaunch": true,
+      "verified": true,
+      "adminPrefixes": [],
+      "optional": true,
+      "checked": "2026-12-12",
+      "keySource": "https://openrouter.ai/docs/api/reference/authentication"
     },
     {
       "id": "xai",
@@ -51,12 +56,21 @@
       "ambiguous": false,
       "apiBase": "https://api.x.ai",
       "hostPermission": "https://api.x.ai/*",
-      "preferredModels": [],
+      "preferredModels": [
+        "grok-4.7"
+      ],
       "accent": "#7d8794",
       "radius": "999px",
-      "atLaunch": false,
-      "verified": false,
-      "adminPrefixes": []
+      "atLaunch": true,
+      "verified": true,
+      "adminPrefixes": [
+        "xai-management-",
+        "xai-admin-",
+        "xai-client-secret."
+      ],
+      "optional": true,
+      "checked": "2026-12-12",
+      "keySource": "https://docs.grok.com/build/overview"
     },
     {
       "id": "google",
